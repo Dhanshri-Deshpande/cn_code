@@ -1,0 +1,119 @@
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+int main()
+{
+    int s, frames, TT, TP;
+    int lost_count, lost[100];
+    int ack, frame, attempt;
+    int total_time = 0;
+    int is_lost;
+
+    struct sockaddr_in addr;
+
+    s = socket(AF_INET, SOCK_STREAM, 0);
+
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(9000);
+    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+
+    connect(s, (struct sockaddr *)&addr, sizeof(addr));
+
+    printf("STOP AND WAIT ARQ - SENDER\n");
+    printf("==========================\n");
+
+    printf("Enter number of frames: ");
+    scanf("%d", &frames);
+
+    printf("Enter Transmission Time (ms): ");
+    scanf("%d", &TT);
+
+    printf("Enter Propagation Time (ms): ");
+    scanf("%d", &TP);
+
+    printf("How many frames should be lost? ");
+    scanf("%d", &lost_count);
+
+    for(int i = 0; i < lost_count; i++)
+    {
+        scanf("%d", &lost[i]);
+    }
+
+    // Send parameters to receiver
+    send(s, &frames, sizeof(int), 0);
+    send(s, &TT, sizeof(int), 0);
+    send(s, &TP, sizeof(int), 0);
+
+    for(frame = 1; frame <= frames; frame++)
+    {
+        attempt = 1;
+
+        while(1)
+        {
+            printf("\nSender: Sending Frame %d (Attempt %d)\n",
+                   frame, attempt);
+
+            usleep(TT * 1000);
+
+            is_lost = 0;
+
+            // Check whether first attempt is lost
+            for(int i = 0; i < lost_count; i++)
+            {
+                if(frame == lost[i] && attempt == 1)
+                {
+                    is_lost = 1;
+                    break;
+                }
+            }
+
+            if(is_lost)
+            {
+                printf("Frame %d LOST!\n", frame);
+                printf("Timeout! Retransmitting...\n");
+
+                total_time += TT + TP;
+                attempt++;
+
+                continue;
+            }
+
+            // Send frame to receiver
+            send(s, &frame, sizeof(int), 0);
+
+            // Wait for ACK
+            recv(s, &ack, sizeof(int), MSG_WAITALL);
+
+            printf("Sender: ACK %d received\n", ack);
+
+            if(ack == frame)
+            {
+                printf("Frame %d successfully transmitted\n",
+                       frame);
+
+                total_time += TT + 2 * TP;
+
+                printf("Frame %d Time = %d ms\n",
+                       frame, total_time);
+
+                break;
+            }
+
+            attempt++;
+        }
+    }
+
+    printf("\nAll frames transmitted successfully!\n");
+    printf("Total Time = %d ms\n", total_time);
+
+    // End communication
+    int end = -1;
+    send(s, &end, sizeof(int), 0);
+
+    close(s);
+
+    return 0;
+}
